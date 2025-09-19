@@ -79,38 +79,35 @@ def md_to_jsonl(md_files: list, source_dir: str) -> list:
                 full_text = f.read()
             
             # Basic cleaning of the text
-            lines = full_text.split('\n')
+            blocks = full_text.split('\n\n')
             current_headings = {}
-            current_content = []
 
-            for line in lines:
-                match = re.match(r'^(#+)\s+(.*)', line)
+            for block in blocks:
+                block_strip = block.strip()
+                if not block_strip:
+                    continue
+
+                match = re.match(r'^(#+)\s+(.*)', block_strip)
                 if match:
                     level = len(match.group(1))
                     title = match.group(2).strip()
                     
+                    # Clear any lower-level headings
                     for l in range(level + 1, 7):
                         current_headings.pop(l, None)
                     current_headings[level] = title
                 else:
-                    current_content.append(line)
-
-            full_cleaned_text = '\n'.join(current_content).strip()
-
-            # split text by paragraphs
-            paragraphs = full_cleaned_text.split('\n\n')
-            heading_context = " > ".join(current_headings.values())
-
-            for para in paragraphs:
-                para_strip = para.strip()
-                # if len(para.strip()) > 20: (optional to skip very short para)
-                contextual_text = f"{heading_context}\n{para_strip}" if heading_context else para_strip
-                chunk = {
-                    'id': str(uuid.uuid4()),
-                    'source': md_filename,
-                    'text': contextual_text
-                }
-                all_text_chunks.append(chunk)
+                    # This block is a paragraph, apply the current context
+                    heading_context = " > ".join(current_headings.values())
+                    
+                    # if len(block.strip()) > 20: (optional to skip very short para)
+                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
+                    chunk = {
+                        'id': str(uuid.uuid4()),
+                        'source': md_filename,
+                        'text': contextual_text
+                    }
+                    all_text_chunks.append(chunk)
 
             print(f"Successfully extracted text from '{md_filename}'.")
 
@@ -177,13 +174,17 @@ def main():
         return
     
     # Get a list of all PDF, MD and TXT files in the source directory
-    all_files = os.listdir(source_dir)
-    pdf_files = [f for f in all_files if f.lower().endswith('.pdf')]
-    md_files = [f for f in all_files if f.lower().endswith('.md')]
-    txt_files = [f for f in all_files if f.lower().endswith('.txt')]
+    pdf_files, md_files, txt_files = [], [], []
+    for filename in os.listdir(source_dir):
+        if filename.lower().endswith('.pdf'):
+            pdf_files.append(filename)
+        elif filename.lower().endswith('.md'):
+            md_files.append(filename)
+        elif filename.lower().endswith('.txt'):
+            txt_files.append(filename)
 
     # Checks if any compatible files were found
-    if not all_files:
+    if not pdf_files and not md_files and txt_files:
         print(f"No compatible files found in '{source_dir}'.")
         return
     

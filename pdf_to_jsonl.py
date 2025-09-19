@@ -4,35 +4,17 @@ import json
 import uuid
 import re
 
-def pdf_to_jsonl() -> None:
+def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
     """
     This function reads PDF files from the source folder, extracts text from each page,
     splits text into smaller chunks and saves the result into a Json Line format.
     """
-    # folder to put the source file in
-    source_dir = "source_docs"
-    # file where the all chunks will be saved
-    output_file = "docs.jsonl"
-    
-    # Checks if the source folder exists
-    if not os.path.exists(source_dir):
-        print(f"The folder '{source_dir}' was not found.")
-        print("Please create the folder and place your PDF files inside.")
-        return
-
-    # Get a list of all PDF files in the source directory
-    pdf_files = [f for f in os.listdir(source_dir) if f.lower().endswith('.pdf')]
-
-    # Checks if any PDF files were found
-    if not pdf_files:
-        print(f"No PDF files found in '{source_dir}'.")
-        return
-
-    # Logs the number of PDFs found
-    print(f"Found {len(pdf_files)} PDFs to process")
 
     # Process each PDF
     all_text_chunks = []
+    if not pdf_files:
+        return all_text_chunks
+    
     for pdf_filename in pdf_files:
         pdf_path = os.path.join(source_dir, pdf_filename)
         print(f"\nProcessing '{pdf_filename}'")
@@ -74,21 +56,52 @@ def pdf_to_jsonl() -> None:
         except Exception as e:
             print(f"Error processing '{pdf_filename}': {e}")
 
+    return all_text_chunks
+    
+
+def main():
+    # folder to put the source file in
+    source_dir = "source_docs"
+    # file where the all chunks will be saved
+    output_file = "docs.jsonl"
+
+    # Checks if the source folder exists
+    if not os.path.exists(source_dir):
+        print(f"The folder '{source_dir}' was not found.")
+        print("Please create the folder and place your PDF and TXT files inside.")
+        return
+    
+    # Get a list of all PDF and TXT files in the source directory
+    all_files = os.listdir(source_dir)
+    pdf_files = [f for f in all_files if f.lower().endswith('.pdf')]
+    txt_files = [f for f in all_files if f.lower().endswith('.txt')]
+
+    # Checks if any compatible files were found
+    if not all_files:
+        print(f"No compatible files found in '{source_dir}'.")
+        return
+    
+    # Logs the number of PDFs and TXT files found
+    print(f"Found {len(pdf_files)} PDFs and {len(txt_files)} TXT files to process")
+
+    pdf_chunks = pdf_to_jsonl(pdf_files, source_dir)
+    txt_chunks = txt_to_jsonl(txt_files, source_dir)
+
+    all_chunks = pdf_chunks + txt_chunks
+
     # Write all chunks to the output JSONL file
-    if not all_text_chunks:
+    if not all_chunks:
         print("\nNo text chunks were extracted. The output file will not be created.")
         return
-
     try:
         with open(output_file, 'w', encoding='utf-8') as f:
-            for chunk in all_text_chunks:
+            for chunk in all_chunks:
                 f.write(json.dumps(chunk) + '\n')
 
-        print(f"\nSuccessfully wrote {len(all_text_chunks)} text chunks to '{output_file}'.")
+        print(f"\nSuccessfully wrote {len(all_chunks)} text chunks to '{output_file}'.")
 
     except Exception as e:
         print(f"\nError writing to output file: {e}")
 
-
 if __name__ == "__main__":
-    pdf_to_jsonl()
+    main()

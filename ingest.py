@@ -61,7 +61,7 @@ def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
 def md_to_jsonl(md_files: list, source_dir: str) -> list:
     """
     This function reads Markdown files from the source folder, extracts text,
-    splits text into smaller chunks and returns it.
+    and splits it into context-aware chunks based on content type.
     """
 
     # Process each Markdown file
@@ -77,7 +77,7 @@ def md_to_jsonl(md_files: list, source_dir: str) -> list:
             # Extract text from the file
             with open(md_path, 'r', encoding='utf-8') as f:
                 full_text = f.read()
-            
+
             # Basic cleaning of the text
             blocks = full_text.split('\n\n')
             current_headings = {}
@@ -87,27 +87,35 @@ def md_to_jsonl(md_files: list, source_dir: str) -> list:
                 if not block_strip:
                     continue
 
-                match = re.match(r'^(#+)\s+(.*)', block_strip)
-                if match:
-                    level = len(match.group(1))
-                    title = match.group(2).strip()
-                    
-                    # Clear any lower-level headings
+                heading_match = re.match(r'^(#+)\s+(.*)', block_strip)
+                
+                # if len(para.strip()) > 20: (optional to skip very short para)
+                if heading_match and heading_match.group(2): # It's a heading with content
+                    level = len(heading_match.group(1))
+                    title = heading_match.group(2).strip()
                     for l in range(level + 1, 7):
                         current_headings.pop(l, None)
                     current_headings[level] = title
-                else:
-                    # This block is a paragraph, apply the current context
+                elif block_strip.startswith('```') and block_strip.endswith('```'): # It's a code block
                     heading_context = " > ".join(current_headings.values())
-                    
-                    # if len(block.strip()) > 20: (optional to skip very short para)
                     contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
-                    chunk = {
-                        'id': str(uuid.uuid4()),
-                        'source': md_filename,
-                        'text': contextual_text
-                    }
-                    all_text_chunks.append(chunk)
+                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+                elif block_strip.startswith('* ') or re.match(r'^\d+\.\s', block_strip): # It's a list
+                    heading_context = " > ".join(current_headings.values())
+                    list_items = block_strip.split('\n')
+                    for item in list_items:
+                        item_strip = item.strip()
+                        if item_strip:
+                            contextual_text = f"{heading_context}\n{item_strip}" if heading_context else item_strip
+                            all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+                elif '|' in block_strip and '---' in block_strip: # It's a table
+                    heading_context = " > ".join(current_headings.values())
+                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
+                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+                else: # It's a standard paragraph
+                    heading_context = " > ".join(current_headings.values())
+                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
+                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
 
             print(f"Successfully extracted text from '{md_filename}'.")
 
@@ -184,7 +192,7 @@ def main():
             txt_files.append(filename)
 
     # Checks if any compatible files were found
-    if not pdf_files and not md_files and txt_files:
+    if not pdf_files and not md_files and not txt_files:
         print(f"No compatible files found in '{source_dir}'.")
         return
     

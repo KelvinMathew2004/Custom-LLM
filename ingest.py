@@ -58,9 +58,70 @@ def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
 
     return all_text_chunks
 
+def md_to_jsonl(md_files: list, source_dir: str) -> list:
+    """
+    This function reads Markdown files from the source folder, extracts text,
+    splits text into smaller chunks and returns it.
+    """
+
+    # Process each Markdown file
+    all_text_chunks = []
+    if not md_files:
+        return all_text_chunks
+
+    for md_filename in md_files:
+        md_path = os.path.join(source_dir, md_filename)
+        print(f"\nProcessing '{md_filename}'")
+
+        try:
+            # Extract text from the file
+            with open(md_path, 'r', encoding='utf-8') as f:
+                full_text = f.read()
+            
+            # Basic cleaning of the text
+            lines = full_text.split('\n')
+            current_headings = {}
+            current_content = []
+
+            for line in lines:
+                match = re.match(r'^(#+)\s+(.*)', line)
+                if match:
+                    level = len(match.group(1))
+                    title = match.group(2).strip()
+                    
+                    for l in range(level + 1, 7):
+                        current_headings.pop(l, None)
+                    current_headings[level] = title
+                else:
+                    current_content.append(line)
+
+            full_cleaned_text = '\n'.join(current_content).strip()
+
+            # split text by paragraphs
+            paragraphs = full_cleaned_text.split('\n\n')
+            heading_context = " > ".join(current_headings.values())
+
+            for para in paragraphs:
+                para_strip = para.strip()
+                # if len(para.strip()) > 20: (optional to skip very short para)
+                contextual_text = f"{heading_context}\n{para_strip}" if heading_context else para_strip
+                chunk = {
+                    'id': str(uuid.uuid4()),
+                    'source': md_filename,
+                    'text': contextual_text
+                }
+                all_text_chunks.append(chunk)
+
+            print(f"Successfully extracted text from '{md_filename}'.")
+
+        except Exception as e:
+            print(f"Error processing '{md_filename}': {e}")
+            
+    return all_text_chunks
+
 def txt_to_jsonl(txt_files: list, source_dir: str) -> list:
     """
-    This function reads TXT files from the source folder, extracts text from each page,
+    This function reads TXT files from the source folder, extracts text,
     splits text into smaller chunks and returns it.
     """
 
@@ -115,9 +176,10 @@ def main():
         print("Please create the folder and place your PDF and TXT files inside.")
         return
     
-    # Get a list of all PDF and TXT files in the source directory
+    # Get a list of all PDF, MD and TXT files in the source directory
     all_files = os.listdir(source_dir)
     pdf_files = [f for f in all_files if f.lower().endswith('.pdf')]
+    md_files = [f for f in all_files if f.lower().endswith('.md')]
     txt_files = [f for f in all_files if f.lower().endswith('.txt')]
 
     # Checks if any compatible files were found
@@ -126,12 +188,13 @@ def main():
         return
     
     # Logs the number of PDFs and TXT files found
-    print(f"Found {len(pdf_files)} PDFs and {len(txt_files)} TXT files to process")
+    print(f"Found {len(pdf_files)} PDFs, {len(md_files)} Markdown files and {len(txt_files)} TXT files to process")
 
     pdf_chunks = pdf_to_jsonl(pdf_files, source_dir)
+    md_chunks = md_to_jsonl(md_files, source_dir)
     txt_chunks = txt_to_jsonl(txt_files, source_dir)
 
-    all_chunks = pdf_chunks + txt_chunks
+    all_chunks = pdf_chunks + md_chunks + txt_chunks
 
     # Write all chunks to the output JSONL file
     if not all_chunks:

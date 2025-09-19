@@ -7,7 +7,7 @@ import re
 def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
     """
     This function reads PDF files from the source folder, extracts text from each page,
-    splits text into smaller chunks and saves the result into a Json Line format.
+    splits text into smaller chunks and returns it.
     """
 
     # Process each PDF
@@ -57,9 +57,53 @@ def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
             print(f"Error processing '{pdf_filename}': {e}")
 
     return all_text_chunks
-    
 
+def txt_to_jsonl(txt_files: list, source_dir: str) -> list:
+    """
+    This function reads TXT files from the source folder, extracts text from each page,
+    splits text into smaller chunks and returns it.
+    """
+
+    # Process each TXT file
+    all_text_chunks = []
+    if not txt_files:
+        return all_text_chunks
+
+    for txt_filename in txt_files:
+        txt_path = os.path.join(source_dir, txt_filename)
+        print(f"\nProcessing '{txt_filename}'")
+
+        try:
+            # Extract text from the file
+            with open(txt_path, 'r', encoding='utf-8') as f:
+                full_text = f.read()
+            
+            # Basic cleaning of the text
+            cleaned_text = re.sub(r'\s+', ' ', full_text.strip())
+
+            # split text by paragraphs
+            paragraphs = cleaned_text.split('\n\n')
+            for para in paragraphs:
+                # if len(para.strip()) > 20: (optional to skip very short para)
+                    chunk = {
+                        'id': str(uuid.uuid4()),
+                        'source': txt_filename,
+                        'text': para.strip()
+                    }
+                    all_text_chunks.append(chunk)
+
+            print(f"Successfully extracted text from '{txt_filename}'.")
+
+        except Exception as e:
+            print(f"Error processing '{txt_filename}': {e}")
+            
+    return all_text_chunks
+    
 def main():
+    """
+    Main function to find files, delegate processing, and write the final output.
+    """
+
     # folder to put the source file in
     source_dir = "source_docs"
     # file where the all chunks will be saved

@@ -1,3 +1,5 @@
+import sys
+sys.dont_write_bytecode = True
 import fitz
 import os
 import json
@@ -60,11 +62,10 @@ def pdf_to_jsonl(pdf_files: list, source_dir: str) -> list:
 
 def md_to_jsonl(md_files: list, source_dir: str) -> list:
     """
-    This function reads Markdown files from the source folder, extracts text,
-    and splits it into context-aware chunks based on content type.
+    This function reads Markdown files, cleans their content of raw syntax, 
+    and splits them into semantically grouped, context-aware chunks.
     """
-
-    # Process each Markdown file
+    
     all_text_chunks = []
     if not md_files:
         return all_text_chunks
@@ -74,53 +75,71 @@ def md_to_jsonl(md_files: list, source_dir: str) -> list:
         print(f"\nProcessing '{md_filename}'")
 
         try:
-            # Extract text from the file
             with open(md_path, 'r', encoding='utf-8') as f:
                 full_text = f.read()
 
-            # Basic cleaning of the text
-            blocks = full_text.split('\n\n')
+            sections = re.split(r'\n(?=#+\s)', full_text)
             current_headings = {}
 
-            for block in blocks:
-                block_strip = block.strip()
-                if not block_strip:
+            for section in sections:
+                if not section.strip():
                     continue
 
-                heading_match = re.match(r'^(#+)\s+(.*)', block_strip)
-                
-                # if len(para.strip()) > 20: (optional to skip very short para)
-                if heading_match and heading_match.group(2): # It's a heading with content
+                heading_match = re.match(r'^(#+)\s+(.*)', section)
+                section_content = section
+
+                if heading_match and heading_match.group(2):
                     level = len(heading_match.group(1))
-                    title = heading_match.group(2).strip()
+                    title = re.sub(r'(\*\*|==)(.*?)\1', r'\2', heading_match.group(2).strip())
+                    
                     for l in range(level + 1, 7):
                         current_headings.pop(l, None)
                     current_headings[level] = title
-                elif block_strip.startswith('```') and block_strip.endswith('```'): # It's a code block
-                    heading_context = " > ".join(current_headings.values())
-                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
-                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
-                elif block_strip.startswith('* ') or re.match(r'^\d+\.\s', block_strip): # It's a list
-                    heading_context = " > ".join(current_headings.values())
-                    list_items = block_strip.split('\n')
-                    for item in list_items:
-                        item_strip = item.strip()
-                        if item_strip:
-                            contextual_text = f"{heading_context}\n{item_strip}" if heading_context else item_strip
-                            all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
-                elif '|' in block_strip and '---' in block_strip: # It's a table
-                    heading_context = " > ".join(current_headings.values())
-                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
-                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
-                else: # It's a standard paragraph
-                    heading_context = " > ".join(current_headings.values())
-                    contextual_text = f"{heading_context}\n{block_strip}" if heading_context else block_strip
-                    all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+                    section_content = section[len(heading_match.group(0)):].strip()
 
-            print(f"Successfully extracted text from '{md_filename}'.")
+                if not section_content:
+                    continue
+                
+                heading_context = " > ".join(current_headings.values())
+
+                # Isolate code blocks and process them without cleaning their contents
+                code_blocks = re.findall(r'```(.*?)```', section_content, re.DOTALL)
+                for code_block in code_blocks:
+                    if code_block.strip():
+                        contextual_text = f"{heading_context}\n```\n{code_block.strip()}\n```"
+                        all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+                
+                # Get the remaining prose by removing the code blocks
+                prose_content = re.sub(r'```.*?```', '', section_content, flags=re.DOTALL)
+                
+                # Split the prose into smaller blocks (like lists or paragraphs)
+                prose_blocks = prose_content.split('\n\n')
+                for block in prose_blocks:
+                    cleaned_block = block.strip()
+                    if not cleaned_block:
+                        continue
+
+                    # --- Start of DEFINITIVELY CORRECTED cleaning logic ---
+                    # Remove bold and highlight markers
+                    cleaned_block = re.sub(r'\*\*(.*?)\*\*', r'\1', cleaned_block)
+                    cleaned_block = re.sub(r'==(.*?)==', r'\1', cleaned_block)
+                    
+                    # Remove image links
+                    cleaned_block = re.sub(r'\[(.*?)\]\(.*?\)', r'\1', cleaned_block)
+                    cleaned_block = re.sub(r'!\[.*?\]\(.*?\)', '', cleaned_block)
+                    cleaned_block = re.sub(r'[\U00010000-\U0010ffff]', '', cleaned_block)
+                    
+                    # Tidy up any resulting empty lines and extra whitespace
+                    cleaned_block = "\n".join(line.strip() for line in cleaned_block.split('\n') if line.strip())
+                    
+                    if len(cleaned_block) > 10:
+                        contextual_text = f"{heading_context}\n{cleaned_block}"
+                        all_text_chunks.append({'id': str(uuid.uuid4()), 'source': md_filename, 'text': contextual_text})
+
+            print(f"  Successfully extracted text from '{md_filename}'.")
 
         except Exception as e:
-            print(f"Error processing '{md_filename}': {e}")
+            print(f"  Error processing '{md_filename}': {e}")
             
     return all_text_chunks
 
